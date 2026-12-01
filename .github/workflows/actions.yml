@@ -37,8 +37,12 @@ jobs:
           $matches = pip show wetrade | Select-String -Pattern '(?<=Location: )[^\n]+'
           $path = $matches.Matches.Value + '/wetrade/api.py';
           (Get-Content $path) -replace 'v1/accounts/{}/portfolio.json', 'v1/accounts/{}/portfolio.json?count=1000&totalsRequired=true' | Set-Content $path
+          # Python 3.13 removed the etype keyword, which crashes wetrade's logging thread and hides the real error
+          $utils = $matches.Matches.Value + '/wetrade/utils.py';
+          (Get-Content $utils) -replace 'format_exception\(etype=type\(e\), value=e, tb=e.__traceback__\)', 'format_exception(e)' | Set-Content $utils
 
       - name: fetch new data and update file
+        timeout-minutes: 10
         env:
           USERNAME: ${{ secrets.USERNAME }}
           PASSWORD: ${{ secrets.PASSWORD }}
