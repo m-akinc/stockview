@@ -23,7 +23,7 @@ jobs:
       - name: setup python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.13' # install the python version needed
+          python-version: '3.14' # install the python version needed
           
       - name: install python packages
         run: |
@@ -40,6 +40,15 @@ jobs:
           # Python 3.13 removed the etype keyword, which crashes wetrade's logging thread and hides the real error
           $utils = $matches.Matches.Value + '/wetrade/utils.py';
           (Get-Content $utils) -replace 'format_exception\(etype=type\(e\), value=e, tb=e.__traceback__\)', 'format_exception(e)' | Set-Content $utils
+          # E*TRADE's login page is slow to navigate on CI runners; the 8s post-login wait times out every attempt
+          $session = $matches.Matches.Value + '/wetrade/user_session.py';
+          (Get-Content $session) -replace "timeout=8000\)", "timeout=45000)" -replace "page.goto\('https://us.etrade.com/etx/pxy/login'\)", "page.goto('https://us.etrade.com/etx/pxy/login', wait_until='domcontentloaded')" | Set-Content $session
+          # Capture the failed login page for diagnosis; this repo is public, so mask input fields and save outside the repo
+          $capture = "with suppress(Exception): page.screenshot(path='/tmp/login-debug/login_failure.png', mask=[page.locator('input')]); open('/tmp/login-debug/login_failure.txt', 'w').write(page.url + '\n' + page.inner_text('body'))"
+          (Get-Content $session) -replace '^(\s*)except Exception as e: # close browser.*$', ('$0' + "`n" + '$1  ' + $capture) | Set-Content $session
+
+      - name: prepare login debug dir
+        run: mkdir -p /tmp/login-debug
 
       - name: fetch new data and update file
         timeout-minutes: 10
@@ -49,6 +58,15 @@ jobs:
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
           TOTP_SECRET: ${{ secrets.TOTP_SECRET }}
         run: python main.py
+
+      - name: upload login debug info
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: login-debug
+          path: /tmp/login-debug/
+          retention-days: 3
+          if-no-files-found: ignore
           
       - name: commit files
         run: |
