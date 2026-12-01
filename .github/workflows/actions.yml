@@ -46,6 +46,8 @@ jobs:
           # Capture the failed login page for diagnosis; this repo is public, so mask input fields and save outside the repo
           $capture = "with suppress(Exception): page.screenshot(path='/tmp/login-debug/login_failure.png', mask=[page.locator('input')]); open('/tmp/login-debug/login_failure.txt', 'w').write(page.url + '\n' + page.inner_text('body'))"
           (Get-Content $session) -replace '^(\s*)except Exception as e: # close browser.*$', ('$0' + "`n" + '$1  ' + $capture) | Set-Content $session
+          # wetrade retries a failed login forever, hammering E*TRADE; give up after 3 attempts
+          (Get-Content $session) -replace '^def new_session\(config=\{\}\):', 'def new_session(config={}, _attempt=1):' -replace '^(\s*)return new_session\(config\)$', ('$1if _attempt >= 3: raise' + "`n" + '$1return new_session(config, _attempt + 1)') | Set-Content $session
 
       - name: prepare login debug dir
         run: mkdir -p /tmp/login-debug
